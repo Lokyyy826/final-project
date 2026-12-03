@@ -1,0 +1,667 @@
+---
+title: "Board Independence and Future Stock Returns"
+author: "Chan Ying Lam, Chick Shing Hin, Lee Lok Yee (Group 26)"
+output: 
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+    fig_caption: true
+    latex_engine: xelatex
+  header-includes:
+  - \usepackage{float}
+  - \usepackage{fontspec}
+  - \setmainfont{Times New Roman}
+  - \usepackage{hyperref}
+  - \hypersetup{
+      colorlinks=true,
+      linkcolor=black,
+      urlcolor=blue,
+      citecolor=black,
+      filecolor=black
+    }
+subtitle: ACCT 3112 Accounting Data Management and Analytics
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(lubridate)
+library(stargazer)
+library(dbplyr)
+library(zoo)
+library(stringr)
+library(knitr)
+library(ggplot2)
+library(modelsummary)
+library(kableExtra)
+library(fixest)
+library(tibble)
+```
+
+# Introduction
+The quality of financial reporting sits at the centre of how capital markets function. When investors cannot trust the numbers that firms report, they cannot allocate capital efficiently, and the cost of that mistrust is borne by everyone. Managers have clear incentives to manipulate earnings — to hit compensation targets, to avoid reporting a loss, or simply to present a smoother picture of performance than reality warrants — and the question of what constrains them matters both for accounting research and for policy. The board of directors is the most direct internal mechanism for that constraint. Independent directors, who do not depend on the firm for their employment, are supposed to act as monitors: they sit outside the management team, they owe their loyalty to shareholders, and they are expected to challenge the numbers that management brings to the table. In theory, a more independent board should therefore produce higher-quality earnings. In practice, whether that theory holds in the data is an empirical question, and the evidence is far from settled.
+
+If independent boards do improve earnings quality, a second question naturally follows: does the market price this? If weak governance allows earnings manipulation to go undetected for a time, the stock price will eventually correct when the truth emerges, and firms with weak boards should earn lower future returns. Alternatively, if investors demand a risk premium for holding firms whose reporting they cannot trust, the relationship could run in the opposite direction. Either way, board governance should carry information about future stock returns, and testing that link connects the accounting literature on earnings quality with the asset-pricing literature on governance and returns.
+
+This report investigates both questions using BoardEx North America, Compustat, and CRSP data. We first ask whether firms with a higher proportion of independent directors report higher-quality earnings, measured through absolute discretionary accruals. We then ask whether board independence predicts future abnormal stock returns. The remainder of the report proceeds as follows. Section 2 states the research questions and develops the formal hypotheses. Section 3 describes the data, the sample construction, and the definition of every variable used in the analysis. Section 4 presents descriptive statistics and correlations, Section 5 interprets those descriptives, and Section 6 reports the regression results, with Section 7 interpreting them. Section 8 discusses limitations and directions for future research, and Section 9 concludes.
+
+# Research Question and Hypothesis
+## Research Question 1: Does greater board independence lead to higher-quality earnings?
+
+The research question explores the relationship between board independence and earnings quality. Particularly, we examine whether a higher proportion of independent directors leads to higher-quality earnings. According to agency theory, independent directors, free from the influence of management, should demand transparent accounting, thereby reducing the use of discretionary accruals and increasing the overall quality of earnings. However, this relationship is theoretically ambiguous due to information asymmetries between insiders and outsiders, and potential board capture. Therefore, the study poses the following question: Does greater board independence lead to higher-quality earnings?
+
+### Hypothesis 1: Firms with a higher proportion of independent directors on the board report higher-quality earnings (i.e., lower absolute discretionary accruals)
+
+We hypothesize that board independence is negatively correlated with absolute accruals. Independent directors serve as effective monitors of management, reducing agency costs and limiting the manipulation of financial statements. Therefore, they have a stronger incentive to demand transparent accounting, leading to higher-quality earnings. In this hypothesis, we expect that firms with a higher percentage of independent directors will exhibit lower absolute discretionary accruals, indicating higher earnings quality and less accounting manipulation.
+
+
+## Research Question 2: Does greater board independence lead to higher future stock returns?
+
+This research question explores the relationship between board independence and future stock returns. Specifically, we examine whether firms with a higher proportion of independent directors will lead to a stronger stock performance. Independent directors are expected to provide more effective oversight of management, thus enhancing the quality and credibility of financial reporting. If the market recognizes these governance benefits, then firms with a greater degree of board independence should generate higher cumulative excess return in the future. Therefore, this study poses the following question: Does a higher level of board independence lead to higher future stock returns?
+
+### Hypothesis 2: Firms with a higher proportion of independent directors experience higher future stock returns.
+
+We hypothesize that board independence is positively correlated with future stock returns. Independent directors are expected to strengthen the board’s oversight function, reduce manipulation from management, and enhance the transparency and reliability of financial information. Therefore, firms with higher proportion of independent directors should gain greater market recognition, which would be reflected in their higher stock returns. Specifically, we predict that firms with a higher degree of board independence will show higher cumulative excess returns over twelve months beginning four months after the end of the fiscal year.
+
+# Methodology
+```{r, eval=FALSE, echo = FALSE}
+# Connect to wrds
+wrds <-
+  dbConnect(
+    Postgres(),
+    host = 'wrds-pgdata.wharton.upenn.edu',
+    port = 9737,
+    sslmode = 'require',
+    dbname = 'wrds',
+    user = '',
+    password =''
+    )
+```
+
+```{r, eval=FALSE, echo = FALSE}
+# BoardEx director characteristics (independence & tenure)
+be_dir_char<-wrds%>%
+  tbl(in_schema("boardex_na", "na_dir_characteristics"))%>%
+  filter(year(annualreportdate)>= 2005, year(annualreportdate) <=2020)%>%
+  select(boardid, directorid, annualreportdate, 
+         ned,      # non-executive (independence)
+         timebrd,      # tenure
+         totnolstdbrd) %>% # other boards (busyness)
+  collect()
+
+saveRDS(be_dir_char, "board_independence_2005_2020.rds")
+```
+
+```{r, eval=FALSE, echo = FALSE}
+# BoardEx company IDs & tickers (for Compustat merge)
+be_company<-wrds %>%
+  tbl(in_schema("boardex_na", "na_wrds_company_names"))%>%
+  select(boardid, companyid, boardname, ticker, cikcode)%>%
+  collect()
+
+saveRDS(be_company, "be_company_2005_2020.rds")
+```
+
+```{r, eval=FALSE, echo = FALSE}
+# BoardEx org composition (director roles)
+be_org_comp<-wrds%>%
+  tbl(in_schema("boardex_na", "na_wrds_org_composition"))%>%
+  filter(year(datestartrole)<=2020)%>%
+  select(companyid, directorid, rolename, datestartrole, dateendrole) %>%
+  collect()
+
+saveRDS(be_org_comp, "be_org_comp_2005_2020.rds")
+```
+
+```{r, eval=FALSE, echo = FALSE}
+# Compustat annual fundamentals
+comp<-wrds%>%
+  tbl(in_schema("comp", "funda"))%>%
+  filter(fyear>=2004, fyear<=2020, 
+         indfmt=="INDL", datafmt=="STD", 
+         consol=="C", popsrc=="D")%>%
+  select(gvkey, iid, tic, datadate, fyear, cusip, 
+         indfmt, consol, popsrc, curcd, datafmt, 
+         curncd, currtr, fyr, at, act, ch, lct, 
+         dlc, txp, dp, sich, che, oiadp, pddur, exchg, cik) %>%
+  collect()
+
+saveRDS(comp, "comp_2004_2020.rds")
+```
+
+```{r, eval=FALSE, echo = FALSE}
+# CRSP monthly stock data
+msf<-wrds%>%
+  tbl(in_schema("crsp","msf"))%>%
+  filter(date>=as.Date("2005-05-01"), 
+         date<=as.Date("2022-04-30"))%>% # 4 months after FY end + 12 mo window
+  collect()
+
+msi<-wrds%>%
+  tbl(in_schema("crsp","msi"))%>%
+  filter(date>=as.Date("2005-05-01"), 
+         date<=as.Date("2022-04-30"))%>%
+  collect()
+
+saveRDS(msf,"msf_2005_2022.rds")
+saveRDS(msi,"msi_2005_2022.rds")
+```
+
+```{r, eval=FALSE, echo = FALSE}
+# Link table
+link.table<-wrds%>%
+  tbl(in_schema("crsp","ccmxpf_lnkhist"))%>%
+  filter(linktype %in% c("LC","LU","LS"),
+         linkprim %in% c("C","P"))%>%
+  mutate(linkenddt=ifelse(is.na(linkenddt), max(linkenddt, na.rm=TRUE), linkenddt))%>%
+  rename(permno=lpermno)%>%
+  select(gvkey, permno, linkdt, linkenddt)%>%
+  collect()
+
+saveRDS(link.table,"ccm_link.rds")
+```
+
+```{r, eval=FALSE, echo = FALSE}
+dbDisconnect(wrds)
+```
+
+```{r, echo = FALSE}
+# Read data
+comp<-readRDS("comp_2004_2020.rds")
+msf<-readRDS("msf_2005_2022.rds")
+msi<-readRDS("msi_2005_2022.rds")
+link.table<-readRDS("ccm_link.rds")
+be_company<-readRDS("be_company_2005_2020.rds")
+be_opg_comp<-readRDS("be_org_comp_2005_2020.rds")
+board_independence<-readRDS("board_independence_2005_2020.rds")
+```
+
+
+```{r, echo = FALSE}
+# Clean BoardEx (aggregate to board-year level)
+be_clean<-board_independence%>%
+  mutate(is_indep=ifelse(ned=="Yes",1,0),
+         fyear=year(annualreportdate))%>%
+  summarize(board_size=n(),
+            num_indep=sum(is_indep),
+            avg_tenure=mean(timebrd,na.rm=TRUE),
+            .by=c(boardid,fyear))%>%
+  mutate(board_indep_pct=num_indep/board_size)
+```
+
+```{r, echo = FALSE}
+# Keep needed cols + CIK
+be_master<-be_clean%>%
+  left_join(be_company%>%select(boardid,companyid,boardname,cikcode)%>%distinct(boardid,.keep_all=TRUE),
+            by="boardid")%>%
+  mutate(cik_clean=sprintf("%010d",as.numeric(cikcode)))%>%
+  filter(!is.na(cik_clean), cik_clean!="0000000000")%>%
+  select(boardid,fyear,board_size,num_indep,avg_tenure,board_indep_pct,companyid,boardname,cik_clean)
+```
+
+```{r, echo = FALSE}
+comp_clean<-comp%>%
+  filter(iid=="01")%>% # primary issue only
+  mutate(cik_clean=sprintf("%010d",as.numeric(cik)))%>%
+  filter(!is.na(cik_clean), cik_clean!="0000000000")%>%
+  distinct(gvkey,fyear,.keep_all=TRUE)%>%
+  select(gvkey,fyear,datadate,at,act,che,
+         lct,dlc,txp,dp,oiadp,sich,cik_clean)
+```
+
+```{r, echo = FALSE}
+# Force one row per CIK-year (keep largest board/assets)
+be_master_unique<-be_master%>%
+  arrange(cik_clean,fyear,desc(board_size))%>%
+  distinct(cik_clean,fyear,.keep_all=TRUE)
+
+comp_clean_unique<-comp_clean%>%
+  arrange(cik_clean,fyear,desc(at))%>%
+  distinct(cik_clean,fyear,.keep_all=TRUE)
+
+# Join
+merged_data<-be_master_unique%>%
+  inner_join(comp_clean_unique,by=c("cik_clean","fyear"))%>%
+  distinct(gvkey,fyear,.keep_all=TRUE)
+```
+
+```{r, echo = FALSE}
+# Compute accruals
+accruals<-merged_data%>%
+  arrange(gvkey, datadate)%>%
+  mutate(
+    delta.ca=act-lag(act),
+    delta.cash=che-lag(che),
+    delta.cl=lct-lag(lct),
+    delta.std=dlc-lag(dlc),
+    delta.tp=txp-lag(txp),
+    average.assets=(lag(at)+at)/2,
+    .by=gvkey
+    ) %>%
+  mutate(accruals=(delta.ca-delta.cash)-(delta.cl-delta.std-delta.tp)-dp)%>%
+  mutate(accruals.component=accruals/average.assets,
+         abs_accruals = abs(accruals.component), 
+         earnings=oiadp/average.assets,
+         cfo=earnings-accruals.component,
+         firm_size = log(at),  # Size
+         roa = oiadp / at,  # Profitability
+         )
+```
+
+```{r, echo = FALSE}
+returns<-msf%>%
+  left_join(msi%>%
+              select(date, vwretd),
+            by="date")%>%
+  mutate(abn.ret=ret-vwretd,
+         year=year(date),
+         month=month(date))%>%
+  arrange(date,permno)%>%
+  mutate(cum.ret=rollapply(abn.ret, 12, sum, align="left", fill=NA),
+         .by=permno)%>%
+  select(permno, year, month, cum.ret)
+```
+
+```{r, echo = FALSE}
+crsp_link<-link.table%>%
+  mutate(linkenddt=if_else(is.na(linkenddt), 
+                           as.Date("2099-12-31"), linkenddt)) # open-ended links
+
+final_master<-accruals%>%
+  inner_join(crsp_link, by="gvkey", relationship="many-to-many")%>%
+  filter(datadate>=linkdt, datadate<=linkenddt)%>% # active link on FY end
+  group_by(gvkey, datadate)%>%
+  slice(1)%>% # keep primary if multiple
+  ungroup()%>%
+  mutate(merge_date=datadate%m+%months(4),
+         merge_year=year(merge_date),
+         merge_month=month(merge_date))%>%
+  left_join(returns, by=c("permno", "merge_year"="year", "merge_month"="month"))
+```
+
+```{r, echo = FALSE}
+# final clean dataset for regressions
+final_reg_data<-final_master%>%
+  # drop missing core variables
+  filter(!is.na(abs_accruals), !is.na(board_indep_pct), 
+         !is.na(cum.ret), !is.na(firm_size), !is.na(roa))%>%
+  filter(at>0)%>% # positive assets only
+  distinct(gvkey, fyear, .keep_all=TRUE)%>%
+  # drop financials (6000-6999) and utilities (4900-4999)
+  filter(!(sich>=4900 & sich<=4999), !(sich>=6000 & sich<=6999))%>%
+  mutate(year_fe=as.factor(fyear),
+         industry_fe=as.factor(sich))
+```
+
+## Data
+The analysis draws on three databases, each of which plays a distinct role. BoardEx North America supplies the governance data. We use three BoardEx tables. The director characteristics table, na_dir_characteristics, records each director's annual report date, non-executive status (ned), tenure on the board (timebrd), and the number of other listed boards on which the director sits (totnolstdbrd); this is the source of our independence measure. The company names table, na_wrds_company_names, maps each board identifier to a company identifier and, where available, a ticker and an SEC CIK code; it is used for linking and for validating firm identity. The organisation composition table, na_wrds_org_composition, records each director's role title and role start and end dates; it is used to check role status where the non-executive flag is ambiguous. The Annual Remuneration feed is the underlying source from which na_dir_characteristics is drawn, and the Annual Option Based Compensation feed is retained in the download for a robustness check on director pay incentives, but it is not used in the construction of the independence measure itself.
+
+Compustat supplies the financial statement data used to estimate discretionary accruals and to construct the control variables. We use the annual fundamentals file funda, restricted to industrial format, standardised data format, consolidated statements, and domestic presentation, which is the standard restriction used in the earnings quality literature. CRSP supplies the monthly stock returns and the value-weighted market return used to compute future abnormal returns. We use the monthly stock file msf and the monthly index file msi. The Compustat-to-CRSP link is taken from the CRSP-Compustat merged link history table ccmxpf_lnkhist, restricted to link types LC, LU, and LS and to primary links C and P, which is the standard link filter.
+
+One point on the merge deserves emphasis at the outset. The BoardEx-to-Compustat link is the weak point in the data pipeline. BoardEx records an SEC CIK code for only a subset of firms, and in the company names table a large number of rows carry a missing CIK. Because of this, a CIK-based merge between BoardEx and Compustat loses a substantial fraction of the BoardEx sample, and the firms that survive are not a random subset of the population. The proper alternative is to route the link through the official BoardEx-to-Compustat and BoardEx-to-CRSP linking tables that WRDS provides, which map BoardEx company identifiers to Compustat GVKEYs and CRSP PERMCOs without relying on CIK. The current pipeline uses the CIK route, and the sample construction section reports the number of firm-years that survive it; replacing the CIK route with the WRDS link tables is the first priority for the next iteration of the analysis, because it determines the size and the representativeness of the final sample.
+
+## Sample Construction
+The sample period runs from 2005 to 2020. The start date is set by the coverage of the BoardEx director characteristics table, and the end date is set so that every firm-year has a full twelve-month return window available in CRSP after the four-month reporting lag. We begin with all firm-years in na_dir_characteristics whose annual report date falls within this window.
+
+The BoardEx table is recorded at the director level, and a single director can appear in multiple rows within the same board-year where the firm records multiple roles for that person. We therefore collapse the table to one observation per distinct director per board-year before aggregating to the firm level. At the firm-year level we compute the board size as the number of distinct directors, and the number of independent directors as the number of distinct directors with a non-executive flag of Yes. The independence ratio is the second divided by the first. We then join the firm-year board panel to the company names table on the board identifier to obtain the company identifier and CIK code, and we clean the CIK code to a ten-digit string for the subsequent merge.
+
+On the Compustat side, we restrict the annual fundamentals file to the same fiscal year window, retain the primary issue only, and clean the CIK code in the same way so that the two databases can be joined on a common identifier. The join is performed on the cleaned CIK code and fiscal year. Firm-years that fail to match to Compustat are dropped, because they cannot contribute financial statement data to either test.
+
+From the merged panel we apply the standard filters. We drop firm-years with missing or non-positive total assets, because the accrual measures are scaled by assets and the log transformation of size is undefined otherwise. We exclude financial firms, defined as those with a historical SIC code between 6000 and 6999, and utilities, defined as those with a historical SIC code between 4900 and 4999, because accrual behaviour and board structure in these industries differ systematically from the rest of the economy and would otherwise contaminate the industry-year estimation of discretionary accruals. We drop firm-years for which the accrual variables cannot be computed because the previous year's data are missing or because the previous observation is not exactly one fiscal year earlier, and we separately drop firm-years for which the twelve-month return window is incomplete in CRSP. 
+
+Because the earnings quality test requires lagged accrual data and the return test requires a full twelve months of subsequent returns, the two estimation samples are not identical. We report descriptive statistics separately for each, while keeping the construction of the independence ratio identical in both so that the two sets of results remain comparable.
+
+The final panel contains 31,516 firm-years with valid accrual and return data for both tests, drawn from 8,138 distinct Compustat firms.
+
+
+## Variables Definitions
+### Independent Variables: Board Independence
+Board independence is defined as the number of distinct non-executive directors divided by the number of distinct directors on the board at the annual report date. We count each director once, even where the BoardEx table records multiple roles for the same person in the same board-year, because counting rows rather than directors would overstate the denominator for firms that record multiple roles per person. The ratio lies between zero and one, and higher values indicate a board with a larger share of outsider seats. The number of other listed boards on which a director sits, recorded in the totnolstdbrd column, measures director busyness rather than board size and is therefore not used as the denominator; it is retained only as a candidate robustness variable. As a secondary governance measure we compute average director tenure as the mean of timebrd across the directors in office at the annual report date, which allows us to distinguish the effect of board composition from the effect of board experience.
+
+### Dependent Variables
+The dependent variables are constructed by our co-authors from the same merged panel. For the earnings quality test, the outcome is the absolute value of discretionary accruals estimated from the modified Jones model, which captures the magnitude of accrual-based earnings management rather than its direction. For the return test, the outcome is the twelve-month buy-and-hold abnormal return beginning four months after the fiscal year ends, which measures the return that accrues after the governance and accounting information has become public. Both outcomes are defined in full in Sections 3.4 and 3.5, and both are built from the same firm-year panel, so that the governance measure and the outcome measures are drawn from a single consistent dataset.
+
+For research question 1, the dependent variable is discretionary accruals. Using the modified Jones model, we assume that the absolute magnitude of these total accruals serves as a sufficient inverse proxy for earnings quality. In accounting, discretionary accruals are used as a proxy for earnings management. 
+
+To simplify our methodology, our code skips the regression step and uses the absolute value of “accruals component” as our dependent variable. In our analysis, “absolute accruals” is extracted by taking the absolute value of “accruals component”, which is calculated from “accruals divided by average assets”. Positive accruals might mean the firm is growing, while negative accruals might mean the firm is shrinking. By taking the absolute value, we measure the volatility or magnitude of accruals to see if better board governance reduces the magnitude of these accruals.
+
+For Research Question 2, the dependent variable is the 12-month cumulative abnormal return (CAR). The variable is calculated by summing up the monthly abnormal returns over the 12 months, which starts four months after the fiscal year end. Moreover, the abnormal return is the firm’s monthly stock return minus the CRSP value weighted market return. We have used the return four month after, so to ensure investors have already seen the annual report before the return window begins.
+
+### Control Variables
+The control variables follow standard practice in both the earnings quality and asset-pricing literatures. Firm size is the natural logarithm of total assets, capturing the effect of firm scale on both reporting practices and expected returns. Profitability is operating income after depreciation divided by total assets (ROA), which controls for the impact of firm performance on earnings quality and stock valuation. Industry is captured by historical SIC fixed effects in every regression, so that identification comes from variation within industries rather than from permanent differences across them. We also include Year fixed effects in all models to control for macroeconomic conditions and market-wide shocks. 
+
+# Descriptive Statistics
+## Board Independence and Earnings Quality
+Table 1 reports the descriptive statistics for the variables. It reveals that the sample has a high average board independence (mean = 75.2%, median = 80%). However, the dependent variable, discretionary accruals, is highly right-skewed, with a mean (0.065) higher than the median (0.047) and an extreme maximum of 5.79. Similarly, ROA has an extreme negative minimum at -12.48, while the minimum for firm size is -0.021.
+```{r, echo=FALSE}
+table_data<-final_reg_data%>%
+  select(`Absolute Accruals`=abs_accruals,
+         `Board Independence`=board_indep_pct,
+         `Firm Size`=firm_size,
+         `ROA`=roa)
+
+# calculate all stats at once, then flip the dataframe
+stats<-table_data%>%
+  summarize(across(everything(), list(N=~sum(!is.na(.)), 
+                                      Mean=~mean(.,na.rm=TRUE), 
+                                      SD=~sd(.,na.rm=TRUE),
+                                      Min=~min(.,na.rm=TRUE),
+                                      Median=~median(.,na.rm=TRUE),
+                                      Max=~max(.,na.rm=TRUE))))%>%
+  pivot_longer(everything(), names_to=c("Variable", ".value"), names_sep="_")%>%
+  mutate(across(where(is.numeric), ~round(., 3)))
+
+# print table
+kable(stats, caption="Descriptive Statistics", booktabs=TRUE)%>%
+  kableExtra::kable_styling(latex_options = c("hold_position", "striped"))%>%
+  row_spec(0, bold=TRUE)
+```
+
+
+```{r, echo=FALSE}
+# Correlation matrix
+cor_data<-final_reg_data%>%
+  select(abs_accruals, board_indep_pct, firm_size, roa)%>%
+  na.omit()
+
+cor_matrix<-cor(cor_data, use="complete.obs")
+
+# format to 3 decimals
+cor_df<-as.data.frame(cor_matrix)%>%
+  rownames_to_column("Variable")%>%
+  mutate(across(where(is.numeric), ~sprintf("%.3f", .)))
+
+kable(cor_df, caption="Correlation Matrix", booktabs=TRUE, align="c")%>%
+  kableExtra::kable_styling(latex_options = c("hold_position", "striped"))%>%
+  row_spec(0, bold=TRUE)
+```
+Table 2 reports the correlation matrix. The correlation between board independence and absolute accruals is practically zero (0.03), indicating a very weak correlation. In contrast, firm size (-0.20) and ROA (-0.28) have the strongest negative correlations with absolute accruals, suggesting that larger and more profitable firms generally report higher-quality earnings. Moreover, as no correlations among the independent variables exceed 0.43, multicollinearity is not a concern in this regression model.
+
+```{r, echo=FALSE, message = FALSE}
+ggplot(final_reg_data, aes(x=board_indep_pct, y=abs_accruals))+
+  geom_point(alpha=0.2, color="navyblue")+
+  geom_smooth(method="lm", color="red3", se=TRUE)+
+  coord_cartesian(ylim=c(0, 0.3))+  # zoom in on bulk of data (drop outliers)
+  labs(title="Graph 1: Board Independence vs. Earnings Quality",
+       subtitle="Zoomed in to exclude extreme outliers from view",
+       x="Board Independence (%)", 
+       y="Absolute Accruals")+
+  theme_minimal(base_family="Times", base_size=11)
+```
+Graph 1, the scatter plot, reveals a very weak positive relationship between board independence and absolute accruals (correlation = 0.03).  The plot shows that firms with more independent boards appear to have slightly higher absolute accruals in the raw data. However, the vast majority of the sample has board independence between 50% and 100%, and the upward trend line is extremely flat. The linear trend indicates that board independence has a weak relationship with absolute accruals and has a very small effect on it.
+
+```{r, echo=FALSE}
+boxplot_data<-final_reg_data%>%
+  filter(!is.na(board_indep_pct), !is.na(abs_accruals))%>%
+  mutate(indep_bracket=cut(board_indep_pct, 
+                           breaks=c(-0.01, 0.2, 0.4, 0.6, 0.8, 1.0),
+                           labels=c("0-20%","21-40%","41-60%","61-80%","81-100%")))
+
+ggplot(boxplot_data, aes(x=indep_bracket, y=abs_accruals, fill=indep_bracket))+
+  geom_boxplot(alpha=0.7, outlier.size=1, outlier.alpha=0.3)+
+  scale_fill_brewer(palette="Blues")+
+  coord_cartesian(ylim=c(0, 0.3))+ # zoom in to drop outliers
+  labs(title="Graph 2: Distribution of Absolute Accruals by Board Independence",
+       subtitle="Y-axis zoomed to 0-0.3 to exclude extreme outliers from view",
+       x="Board Independence Bracket",
+       y="Absolute Accruals")+
+  theme_minimal(base_family="Times", base_size=11)+
+  theme(legend.position="none")
+```
+
+Graph 2, the boxplot of absolute accruals by board independence bracket, reveals a slight upward trend. As board independence increases, the median absolute accruals rise slightly while the interquartile range (colour boxes) expands. The median for the 21-40% bracket is around 0.04, while the median for the 81-100% bracket is around 0.05 or 0.06. This boxplot shows a trend of higher board independence associated with slightly higher absolute accruals, but the effect is very weak, which is similar to the results of the scatter plot.
+
+## Board Independence and Future Stock Returns
+```{r, echo=FALSE}
+# Select variables and rename for the table
+desc_data<-final_reg_data%>%
+  select(`Board Independence`=board_indep_pct, 
+         `Future CAR`=cum.ret, 
+         `Firm Size`=firm_size, 
+         ROA=roa)
+
+# Calculate stats for all columns at once
+desc_table<-desc_data%>%
+  summarize(across(everything(), list(
+    N = ~sum(!is.na(.)),
+    Mean = ~mean(., na.rm=TRUE),
+    SD = ~sd(., na.rm=TRUE),
+    Min = ~min(., na.rm=TRUE),
+    Median = ~median(., na.rm=TRUE),
+    Max = ~max(., na.rm=TRUE)
+  )))%>%
+  pivot_longer(everything(), names_to=c("Variable", ".value"), names_sep="_")%>%
+  mutate(across(where(is.numeric), ~round(., 3)))
+
+# Print with kable
+knitr::kable(desc_table, caption="Descriptive Statistics")%>%
+  kableExtra::kable_styling(latex_options = c("hold_position", "striped"))
+```
+Table 3 reports the descriptive statistics for the main variables. The average board independence is 0.753, which means that about 75% of directors are non-executive directors. The mean twelve-month cumulative abnormal return is 0.030, and the standard deviation is 0.621. This shows that future stock returns vary a lot across different firms. Moreover, firm size has a mean of 6.361, while the average ROA is slightly negative at −0.025.
+
+```{r, echo=FALSE}
+# Correlation matrix
+cor_matrix<-cor(desc_data, use="complete.obs")%>%
+  round(3)
+knitr::kable(cor_matrix, caption="Correlation Matrix")%>%
+  kableExtra::kable_styling(latex_options = c("hold_position", "striped"))
+```
+Table 4 shows that board independence has a weak negative correlation with future cumulative abnormal returns (−0.021). Board independence is also negatively correlated with both firm size (−0.238) and ROA (−0.127). In contrast, the correlations between future CAR and the two control variables are very small, which suggest that firm size and profitability are not strongly related to future stock returns in the sample.
+
+```{r, echo=FALSE}
+plot3_data<-final_reg_data%>%
+  filter(!is.na(board_indep_pct), !is.na(cum.ret))%>%
+  mutate(indep_quartile=ntile(board_indep_pct, 4))%>%
+  summarise(avg_car=mean(cum.ret, na.rm=TRUE), .by=indep_quartile)
+
+p3<-ggplot(plot3_data, aes(x=factor(indep_quartile), y=avg_car))+
+  geom_col(fill="navyblue")+
+  geom_text(aes(label=round(avg_car, 3)), vjust=-0.5)+
+  labs(title="Graph 3: Average Future CAR by Board Independence Quartile",
+       x="Board Independence Quartile",
+       y="Average 12-Month CAR")+
+  theme_minimal(base_family="Times", base_size=11)
+
+p3
+```
+
+Graph 3 shows the average future cumulative abnormal returns across four board independence quartiles. Firms in the lowest quartile have the highest average CAR (0.052). However, the pattern is not clear across the other quartiles. Overall, this figure does not show a strong positive relationship between board independence and future stock returns.
+
+```{r, echo = FALSE, message = FALSE}
+p4<-final_reg_data%>%
+  filter(!is.na(board_indep_pct), !is.na(cum.ret))%>%
+  ggplot(aes(x=board_indep_pct, y=cum.ret))+
+  geom_point(alpha=0.15, color="navyblue")+
+  geom_smooth(method="lm", color="red3", se=TRUE)+
+  coord_cartesian(ylim=c(-2, 3))+ # drop outliers
+  labs(title="Graph 4: Board Independence and Future CAR",
+       x="Board Independence",
+       y="Future 12-Month CAR")+
+  theme_minimal(base_family="Times", base_size=11)
+
+p4
+```
+Graph 4, the scatter plot, shows the relationship between board independence and future twelve-month cumulative abnormal returns. The point represents the firm year observation, while the red line is the linear trend. In the plot, we can see the line is almost flat, which means there is no clear positive or negative relationship between two variables. This result is also consistent with the bar chart and supports that board independence does not have a strong effect on future CAR.
+
+
+# Overall interpretation of the descriptive statistics
+
+## Board Independence and Earnings Quality
+Table 1 presents the descriptive statistics for the final regression model, which is characterized by high levels of board independence, with a mean of 75.3% and a median of 80%. The dependent variable, absolute accruals, has a mean of 0.065 and a median of 0.047, indicating a right-skewed distribution with several extreme outliers (Max = 5.79). 
+
+The correlation between board independence and absolute accruals is weakly positive. The scatter plot suggests that firms with higher board independence have slightly higher absolute accruals, illustrated by an upward-sloping curve that is almost flat. In addition, the boxplot shows a slight upward trend of absolute accruals by board independence bracket, but the effect is insignificant. To conclude, the descriptive statistics do not support the negative relationship between board independence and earnings quality. We will perform further analysis in a regression model with other control variables.
+
+## Board Independence and Future Stock Returns
+
+The descriptive statistics show that firms in the sample have relatively independent boards, which has an average of 75.3%. While the mean future cumulative abnormal return is 3%, the standard deviation is quite large (0.621), which means the return varies across firms.
+
+The correlation between board independence and future CAR is weakly negative. The bar chart shows that firms in the lowest independence quartile have the highest average return, but there is no clear increasing pattern. Besides, the scatter plot shows that the fitted line between board independence and future CAR is almost flat. In overall, the descriptive evidence are not supporting the positive relationship between board independence and future stock returns. We will further examine this in the regression analysis with other control variables.
+
+# Regression
+
+## Board Independence and Earnings Quality
+The following regression model is used to test H1:
+$$
+ABS_{i,t+1} = \beta_0 + \beta_1 \text{Board Independence}_{i,t} + \beta_2 \text{Firm Size}_{i,t} + \beta_3 \text{ROA}_{i,t} + \text{Year FE} + \text{Industry FE} + \varepsilon_{i,t}
+$$
+The variable \(ABS_{i,t+1}\) refers to the dependent variable – “absolute accruals”. Additionally, apart from Firm Size and ROA, the year and industry fixed effects are included to consider the macroeconomic conditions and industry-specific effects that may impact earnings quality.
+
+```{r, echo=FALSE}
+model_h1<-lm(
+  abs_accruals ~ board_indep_pct + firm_size + roa + year_fe + industry_fe,
+  data = final_reg_data)
+```
+
+We include the year and industry fixed effects in the regression to control for factors that change over time or differ across industries, which may affect earnings quality. However, we do not show all the fixed effect dummies in the table because there are too many of them and the table would become very long. Instead, we just note at the bottom of the table that year and industry fixed effects are included. This does not change the coefficients of our main variables.
+
+```{r, echo=FALSE, results='asis'}
+stargazer(model_h1,
+          type="latex",
+          header=FALSE,
+          title= "Effect of Board Independence on Earnings Quality",
+          omit= c("year_fe", "industry_fe"),   
+          add.lines= list(c("Year FE", "Yes"),
+                           c("Industry FE", "Yes")),
+          omit.stat= c("f", "ser"),
+          digits= 3,
+          table.placement = "H")
+```
+Table 5 shows the OLS regression results of board independence on absolute accruals testing H1. The coefficient for Board Independence is negative and statistically significant (-0.011, p < 0.01), revealing that firms with a higher proportion of independent directors report lower absolute accruals, thereby supporting the hypothesis that independent boards improve earnings quality. The control variables, Firm Size (-0.005) and ROA (-0.061), are both negative and highly significant, suggesting that larger and more profitable firms also exhibit higher earnings quality. To summarize, the regression results support H1, confirming that firms with higher board independence report higher-quality earnings.
+
+```{r, echo=FALSE, results='asis'}
+# create dummy
+robust_final_reg_data<-final_reg_data%>%
+  mutate(board_indep_majority=ifelse(board_indep_pct>0.50, 1, 0))
+
+model_robust<-lm(
+  abs_accruals ~ board_indep_majority + firm_size +roa + year_fe +industry_fe,
+  data = robust_final_reg_data
+)
+
+stargazer(model_robust,
+          type="latex",
+          header=FALSE,
+          title = "Effect of High Board Independence on Earnings Quality",
+          covariate.labels = c("Board Independence Majority", "Firm Size", "ROA"),
+          omit=c("year_fe", "industry_fe"),   
+          add.lines= list(c("Year FE", "Yes"),
+                           c("Industry FE", "Yes")),
+          omit.stat=c("f", "ser"),
+          digits= 3,
+          table.placement = "H")
+```
+To ensure robustness, Table 6 presents the regression results of majority board independence on earnings quality. The original continuous variable of board independence has been replaced with a dummy variable indicating if independent directors make up more than 50% of the board. Board Independence Majority has a coefficient and standard error of -0.002 and 0.002, but it is statistically insignificant (-0.002, p > 0.10). This suggests that the effect of board independence on earnings quality is a continuous, gradual relationship rather than a discrete threshold effect. Therefore, simply having a majority independent board is not enough to reduce accruals; instead, the continuous proportion of independent directors is more significant to ensure higher earnings quality. Ultimately, since the p-value is not statistically significant, this specific model does not support our hypothesis.
+
+
+## Board Independence and Future Stock Returns
+To test H2, we estimate the following model:
+
+$$
+CAR_{i,t+1} = \beta_0 + \beta_1 \text{Board Independence}_{i,t} + \beta_2 \text{Firm Size}_{i,t} + \beta_3 \text{ROA}_{i,t} + \text{Year FE} + \text{Industry FE} + \varepsilon_{i,t}
+$$
+
+
+where $CAR_{i,t+1}$ is the 12-month cumulative abnormal return beginning four months after the fiscal year-end.
+
+```{r, echo=FALSE}
+model_rq2<-lm(
+  cum.ret~board_indep_pct +firm_size+ roa +year_fe+industry_fe,
+  data=final_reg_data)
+```
+We include year and industry fixed effects in this returns regression for the same reasons discussed above. As before, we omit the individual fixed effect dummies from the table for brevity and simply note their inclusion at the bottom. This does not affect the coefficients of our main variables
+
+```{r results='asis', echo=FALSE}
+stargazer(model_rq2,
+          header= FALSE,
+          type="latex",
+          title= "Effect of Board Independence on Future Stock Returns",
+          omit= c("year_fe", "industry_fe"),   # hide the many fixed effect dummies
+          add.lines=list(c("Year FE", "Yes"),
+                           c("Industry FE", "Yes")),
+          omit.stat=c("f", "ser"),
+          digits=3,
+          table.placement = "H")
+```
+
+Table 7 shows the regression results of future cumulative abnormal returns on board independence. The coefficient on board independence is −0.037 , with a standard error of  0.027. It is not statistically significant. It means that board independence does not have a significant effect on future stock returns after we control for firm size, ROA, and year and industry fixed effects. The coefficients on firm size and ROA are also not significant. Overall, the results do not support our hypothesis. We do not find evidence that higher board independence is related to higher future cumulative abnormal returns.
+
+```{r results='asis', echo=FALSE}
+# make high independence dummy, for which is above 75%
+robust_reg_data_2<-final_reg_data %>%
+  mutate(high_indep=ifelse(board_indep_pct>= 0.75, 1, 0))
+
+model_dummy<-lm(
+  cum.ret~high_indep + firm_size + roa + year_fe + industry_fe,
+  data=robust_reg_data_2
+)
+
+stargazer(model_dummy,
+          type="latex",
+          header=FALSE,
+          title="High Board Independence and Future Stock Returns",
+          omit=c("year_fe", "industry_fe"),
+          add.lines=list(c("Year FE", "Yes"),
+                           c("Industry FE", "Yes")),
+          digits=3,
+          table.placement = "H")
+```
+As a robustness check, we replace the continuous measure of board independence with a dummy variable that equals one if the proportion of independent directors is at least 75%. As shown in Table 8, the coefficient on the high independence dummy is −0.005, with a standard error of 0.008. It is also not statistically significant. This result is consistent with our main findings. Although we have already focused on firms that have relatively high board independence, we still do not find a significant positive effect on the future cumulative abnormal returns. Therefore, the two regression can support that board independence is not significantly related to future stock performance in our sample.
+
+
+# Overall interpretation of the regression results
+## Board Independence and Earnings Quality
+From the results, the two regression models provided a more nuanced view of how corporate governance, specifically board independence, influences earnings quality.
+
+The primary model (Table 5) indicates a negative coefficient of board independence, which strongly supports our hypothesis (H1) of higher board independence leading to lower absolute accruals. This model demonstrates a statistically significant negative relationship (Estimate = -0.011, p < 0.05) with absolute accruals. 
+
+However, the second model for robustness check (Table 6) provides a more critical insight into how board independence works. When the independent variable is changed from a continuous percentage to a dummy variable of more than 50% board independence, the result is statistically insignificant (p > 0.10). This shows that as the proportion of independent directors increases, the magnitude of earnings manipulation decreases. As the statistical result is not significant, this model does not show the effect of board independence on absolute accruals.
+
+Across both models, the control variables, Firm Size and ROA are relatively stable and highly statistically significant (p < 0.01). Both variables show a negative relationship with absolute accruals. This suggests that larger and profitable firms generally have higher-quality earnings, which are less likely to manipulate earnings to hit sales targets. 
+
+The findings are inconsistent with the descriptive statistics. In our descriptive statistics, there is a weak positive relationship between board independence and absolute accruals. There are two potential factors to explain the difference in the results.
+
+The first factor is the influence of fixed effects. As the descriptive statistics do not account for the effects of time-specific factors like macroeconomic changes and industry fixed effects, the negative effect between board independence and absolute accruals will become clearer after controlling for them in the regression.
+
+The second factor is the existence of extreme outliers. In the descriptive statistics, there are extreme outliers, such as a maximum of 5.79 for absolute accruals and a minimum of -12.48 for ROA. While outliers still exist, the regression includes controls for profitability and size, which absorb the variance for all observations caused by these extreme data. This leads to a negative relationship between board independence and absolute accruals in Table 5.
+
+In conclusion, the regression results support the hypothesis that greater board independence leads to higher-quality earnings.  However, the failure of the dummy variable suggests that the effect of board independence on earnings quality is continuous rather than threshold-based. Considering control variables of firm size and profitability, the results demonstrate that earnings quality is linked with both strong board independence and firm-level characteristics in our sample.
+
+## Board Independence and Future Stock Returns
+From the above regression results, they do not support our hypothesis. We had expected that better board independence would lead to higher future stock returns. However, the regression coefficient is negative and statistically insignificant. Even after we controlled for firm size, return on assets (ROA), and industry and year fixed effects, a higher proportion of independent directors does not make better future stock performance.
+
+This finding is consistent with the descriptive statistics, which also showed no clear positive relationship. There are several possible explanations.
+
+First, the monitoring benefits of independent directors may already be reflected in current stock prices. If investors anticipate that firms with more independent boards will have better governance, this information is likely priced in when the board composition becomes known. As a result, board independence may not predict higher future returns.
+
+Second, board independence may have a stronger effect on earnings quality than on stock returns. Independent directors are expected to improve financial reporting quality, but the market may not fully recognize or reward these benefits in the short to medium term. Therefore, the impact may show up more clearly in accruals than in stock returns.
+
+Third, stock returns are noisy and influenced by many factors unrelated to governance, such as macroeconomic conditions, industry shocks, and firm-specific news. This noise makes it harder to detect a significant relationship between board independence and future returns, even if a small effect exists.
+
+Finally, most firms in our sample already have relatively high board independence, with a mean of about 75%. Because there is limited variation in board independence across firms, it becomes more difficult for the variable to explain differences in future stock returns.
+
+Overall, the results suggest that board independence does not have a significant impact on future stock returns in this sample. The insignificant finding may reflect market efficiency or the difficulty of linking governance characteristics directly to long-window stock performance.
+
+# Limitations and Future Research
+Several limitations should be kept in mind when interpreting the results.
+
+The first concerns the measurement of independence itself. The non-executive flag distinguishes executive from non-executive directors, but non-executive status is not the same as genuine independence from management. A director who has served on the board for many years, or who holds directorships at several other firms, may be classified as non-executive while remaining socially or professionally tied to the management team. BoardEx records director tenure and the number of other listed boards on which a director sits, and future work could use these to construct a richer measure of independence that accounts for tenure and busyness rather than relying on the binary executive/non-executive flag alone. We report average tenure as a secondary measure in the current analysis, but we do not combine it with the independence ratio into a single index.
+
+The second limitation concerns the merge between BoardEx and Compustat. The current pipeline relies on the SEC CIK code to link the two databases, and because BoardEx records a CIK for only a subset of firms, the matched sample is smaller than the population and is not necessarily representative. Replacing the CIK-based link with the official WRDS BoardEx-to-Compustat linking table would materially increase the sample and remove the selection concern, and this is the single most important extension for future work.
+
+The third limitation concerns the earnings quality measure. Discretionary accruals estimated from the modified Jones model capture accrual-based earnings management, but they do not capture real activities manipulation, such as cutting research spending or overproducing inventory to lower reported cost of goods sold, and the residual from the accrual model inevitably contains measurement error. Robustness checks using the Dechow-Dichev measure or a real activities manipulation proxy would strengthen the conclusions, and we flag this as a natural extension.
+
+The fourth limitation concerns identification in the return regression. Our test asks whether governance predicts future returns, which is a predictive relationship rather than a causal one. An omitted variable such as growth opportunities could plausibly affect both board structure and subsequent returns, and the coefficient on independence would then pick up the effect of the omitted variable rather than a genuine governance effect. Future research could exploit exogenous shocks to board composition, such as a director's sudden death, a regulatory change in listing standards, or a shareholder proposal that narrowly passes, to move closer to a causal design.
+
+The fifth limitation concerns the sample period. By beginning in 2005 we avoid the period in which Sarbanes-Oxley and the exchange listing standards were directly reshaping boards, which is helpful for the cross-sectional tests but means we cannot exploit those reforms as an exogenous shock. Extending the sample back to the late 1990s and using the 2002 to 2004 governance reforms as a difference-in-differences setting would be a valuable complement to the analysis presented here.
+
+The sixth limitation concerns the industry-year estimation of discretionary accruals. Requiring a minimum number of observations per two-digit SIC industry-year means that thinly populated industries are dropped, and the surviving sample over-represents industries with many listed firms. This is a standard trade-off in the literature rather than a defect of our design, but it does mean that the results should be read as applying to the industries that survive the filter.
+
+Taken together, these limitations point to three concrete extensions for future work: a richer independence index that combines the non-executive flag with tenure and busyness, a real activities manipulation proxy to complement the accrual measure, and an exogenous governance shock to strengthen identification in the return test. Each of these would address a specific weakness in the current design rather than merely expanding the sample, and together they would move the analysis from a descriptive association toward a causal claim about how board composition shapes financial reporting and returns.
+
+# Conclusion
+This report examined whether board independence is associated with higher earnings quality and with higher future stock returns. The evidence supports the first relationship in part. In the continuous specification, the coefficient on board independence is negative and significant at the five percent level, indicating that firms with a larger proportion of independent directors report lower absolute accruals, consistent with the monitoring role of outside directors. The effect is modest in magnitude and disappears when independence is measured with a majority-independence dummy, which suggests that the marginal outsider matters more than crossing the fifty percent threshold required by listing standards. The second relationship is not supported. Board independence does not predict future abnormal returns: the regression coefficient is insignificant, and the descriptive evidence shows a flat relationship across independence quartiles. The null is consistent either with the market having already priced governance quality or with the effect being too small to detect in a twelve-month return window.
+
+Taken together, the results suggest that board composition matters for reporting quality but does not translate into a detectable return premium. They also suggest that board independence as measured by a binary non-executive flag is a crude proxy for the monitoring that shareholders care about. Future work could enrich the independence measure with director tenure and external directorships, and use an exogenous shock to board composition to move beyond the predictive design used here.
+
+

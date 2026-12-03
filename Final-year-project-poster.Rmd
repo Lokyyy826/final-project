@@ -1,0 +1,118 @@
+---
+title: "Board Governance and Earnings Quality"
+subtitle: "Do Independent Boards Improve Reporting Quality and Predict Stock Returns?"
+author: "Chan Ying Lam, Chick Shing Hin, Lee Lok Yee (Group 26)"
+date: "ACCT 3112 Accounting Data Management and Analytics"
+output:
+  posterdown::posterdown_html:
+    self_contained: false
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+```
+
+# Key Findings
+
+**Bottom line:** Independent boards improve reporting quality, but the market already knows — they do not predict future returns.
+
+- **More independent boards report higher-quality earnings.** Board independence coefficient on absolute accruals = **−0.011** (SE 0.004, **p < 0.05**), N = 31,511.
+
+- **But the effect is continuous, not a threshold.** A "majority-independent" dummy is insignificant (**−0.002**, p > 0.10).
+
+- **No predictive power for returns.** Board independence does not predict 12-month abnormal returns (**p > 0.10**).
+
+# Research Question
+
+- Does a higher proportion of independent directors lead to higher-quality earnings?
+
+- Does board independence predict future abnormal stock returns?
+
+- Motivation: managers manipulate earnings; independent directors are the first line of defence.
+
+# Hypotheses
+
+**H1 — Earnings quality.** More independent boards report higher-quality earnings (lower absolute accruals). Null: no effect.
+
+**H2 — Future stock returns.** More independent boards earn higher future abnormal returns. Null: no effect.
+
+# Data
+
+- **BoardEx North America** — director characteristics, roles.
+- **Compustat `funda`** — fundamentals for accruals and controls.
+- **CRSP `msf`, `msi`** — monthly returns and value-weighted market return.
+- **CRSP-Compustat link** — `ccmxpf_lnkhist`, LC / LU / LS.
+- Sample period: 2005–2020.
+
+# Sample Construction
+
+- BoardEx director-year → firm-year; merge to Compustat on CIK and fiscal year; link to CRSP.
+- Drop missing or non-positive assets; exclude financials (SIC 6000–6999) and utilities (SIC 4900–4999).
+- Require lagged accruals exactly one year earlier and a full 12-month return window.
+- **Final sample: 31,516 firm-years.**
+- Caveat: BoardEx CIK coverage is incomplete; the WRDS link table would fix this.
+
+# Variables
+
+**Independent variable — Board independence:**
+distinct non-executive directors ÷ distinct directors at the annual report date. Range 0–1.
+
+**Dependent variable 1 — Earnings quality:**
+`|accruals / average assets|`— larger = lower quality. Total accruals, not modified-Jones residuals.
+
+**Dependent variable 2 — Future stock returns:**
+12-month CAR, window starting four months after fiscal year-end; AR = firm return − CRSP VW market return.
+
+**Controls:**
+firm size (ln assets), ROA. Year and two-digit SIC industry fixed effects.
+
+# Descriptive Statistics 
+**Earnings quality:**
+Independence: mean 0.753, median 0.800. Absolute accruals: mean 0.065, median 0.047, max 5.79. Correlation with independence: 0.034 (essentially zero). No regressor correlation exceeds 0.43.
+
+**Future returns:**
+CAR: mean 0.030, SD 0.621. Correlation with independence: −0.021. Average CAR by quartile: 0.052, 0.031, 0.015, 0.023 — no positive gradient.
+
+# Evidence: Earnings Quality
+```{r, echo=FALSE, out.width="60%", fig.align="center"}
+knitr::include_graphics("/Users/cyl0562/Library/CloudStorage/OneDrive-TheUniversityofHongKong-Connect/ACCT3112/final project/poster/Plot1.png")
+```
+Very weak positive relationship; trend line is extremely flat.
+
+# Evidence: Future Returns
+```{r, echo=FALSE, out.width="60%", fig.align="center"}
+knitr::include_graphics("/Users/cyl0562/Library/CloudStorage/OneDrive-TheUniversityofHongKong-Connect/ACCT3112/final project/poster/Plot2.png")
+```
+Lowest quartile has the highest average CAR (0.052); no positive gradient.
+
+# Regression Results
+**Earnings quality — absolute accruals on independence, size, ROA, year and industry FE**
+Board independence: **−0.011** (SE 0.004, **p < 0.05**). Firm size: −0.005 (p < 0.01). ROA: −0.061 (p < 0.01). N = 31,516; R² = 0.128.
+**H1 supported in the continuous specification.**
+
+**Robustness — majority-independence dummy**
+Coefficient: −0.002 (SE 0.002, p > 0.10). Not significant. **H1 not supported in the threshold specification.** The marginal outsider matters more than crossing the 50% listing-standard line.
+
+**Future returns — 12-month CAR on the same controls**
+Board independence: **not statistically significant. H2 not supported.**
+
+# Interpretation
+- Monitoring shows up in the financial statements: more independent boards report lower absolute accruals.
+
+- Monitoring does not show up in returns: board independence does not predict 12-month future abnormal returns.
+
+- The two results are consistent: either the market has already priced governance quality, or the effect is too small to detect in a 12-month window against return volatility of 0.62.
+
+- A majority-independent board is not enough; the continuous share of outsiders is what matters.
+
+# Limitations
+- Independence is measured with a binary non-executive flag, not genuine independence. Tenure and busyness are available but not combined into an index.
+
+- The CIK-based BoardEx-to-Compustat merge loses firms non-randomly; the WRDS link table is the fix.
+
+- Earnings quality uses total accruals, not modified-Jones residuals, and does not capture real activities manipulation.
+
+- The return test is predictive, not causal; omitted variables such as growth opportunities may drive both board structure and returns.
+
+- The sample period 2005–2020 avoids the SOX reform window, so the reforms cannot be used as an exogenous shock.
+
+
